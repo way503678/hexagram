@@ -3,6 +3,10 @@
 
 {% block content %}
 <h1>註冊會員</h1>
+<p class="registration-public-links">註冊前可完整查閱並儲存
+  <a href="/terms">會員服務條款</a>、<a href="/privacy">隱私權政策</a>、
+  <a href="/consumer-rights">消費者權益</a>及<a href="/refunds">退款與取消流程</a>。
+</p>
 
 <form method="post" action="/register" class="login-form" id="regForm" style="max-width:440px;">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

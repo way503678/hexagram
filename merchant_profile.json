@@ -1,0 +1,30 @@
+{
+  "updated_on": "2026-11-20",
+  "business": {
+    "name": "福果工作室",
+    "representative": null,
+    "tax_id": "無",
+    "address": null
+  },
+  "support": {
+    "email": "fuguogongzuoshi1@gmail.com",
+    "phone": "0905510485",
+    "hours": "09:00–19:00（台灣時間）",
+    "response_time": "消費申訴將於收到後十五日內妥適處理；一般詢問依客服服務時段回覆。"
+  },
+  "pricing": {
+    "currency": "TWD",
+    "plans": [
+      {
+        "name": "果實單顆方案",
+        "price_twd": 60,
+        "fruits": 1
+      }
+    ],
+    "fruit_validity": "目前付費果實未設使用期限；解讀結果與 Prompt 的保存期限另計。"
+  },
+  "refunds": {
+    "policy": "unused_paid_refundable",
+    "processing_time": "依法行使解除權的案件，自收到解除服務契約通知之次日起十五日內返還已付對價；其他退款案件於受理時告知預計完成時間，不影響法定期限。"
+  }
+}

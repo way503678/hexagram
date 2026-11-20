@@ -33,6 +33,7 @@ from fortune_engine import analyze_fortune
 from core_data import BRANCH_ELEMENT
 import db
 import prompt_cache
+import site_disclosures
 
 # 啟動時先驗證快取設定，再初始化 DB
 prompt_cache.cache_ttl()
@@ -122,6 +123,7 @@ with open(os.path.join(os.path.dirname(__file__), "legal.json"), encoding="utf-8
     LEGAL = json.load(_legal_f)
 # 條文版本(改版時更新 legal.json 的 version,會記在會員的 consent_version)
 CONSENT_VERSION = os.environ.get("CONSENT_VERSION", LEGAL.get("version", "2026-06-17"))
+MERCHANT_PROFILE = site_disclosures.load_profile()
 # 流年宜忌解讀(進階功能)每次扣的點數
 FORTUNE_AI_COST = int(os.environ.get("FORTUNE_AI_COST", "2"))
 # 解讀後「繼續聊」每則訊息扣的點數(教練式對話;0 = 免費)
@@ -733,6 +735,16 @@ def _inject_asset_version():
     return {"asset_version": v, "fortune_ai_cost": FORTUNE_AI_COST}
 
 
+@app.context_processor
+def _inject_public_site_information():
+    merchant = site_disclosures.view_profile(MERCHANT_PROFILE)
+    return {
+        "merchant": merchant,
+        "price_per_fruit": merchant["unit_price"],
+        "disclosure_links": site_disclosures.PAGES,
+    }
+
+
 def _get_field(name, default=""):
     """從 POST form 或 GET query 取單一欄位(POST 優先)。"""
     if request.method == "POST":
@@ -757,6 +769,19 @@ def _parse_dt_args():
 @app.route("/", methods=["GET"])
 def landing():
     return render_template("landing.html", mode="landing")
+
+
+@app.route("/pricing", defaults={"page": "pricing"})
+@app.route("/contact", defaults={"page": "contact"})
+@app.route("/privacy", defaults={"page": "privacy"})
+@app.route("/terms", defaults={"page": "terms"})
+@app.route("/consumer-rights", defaults={"page": "consumer"})
+@app.route("/refunds", defaults={"page": "refunds"})
+def public_disclosure(page):
+    title = next(title for key, title, _ in site_disclosures.PAGES if key == page)
+    privacy = next(doc for doc in LEGAL["documents"] if doc["key"] == "privacy")
+    return render_template("disclosures.html", mode=page, page=page, title=title,
+                           privacy_document=privacy)
 
 
 @app.route("/fortune", methods=["GET"])

@@ -1,0 +1,11 @@
+<footer class="public-footer" aria-label="網站服務與條款資訊">
+  <p class="public-footer-brand">命果 MINGO · 服務資訊</p>
+  <nav class="public-footer-links" aria-label="公開資訊">
+    {% for key, title, path in disclosure_links %}
+    <a href="{{ path }}"{% if mode == key %} aria-current="page"{% endif %}>{{ title }}</a>
+    {% endfor %}
+  </nav>
+  {% if merchant.business.name %}<p>{{ merchant.business.name }}</p>{% endif %}
+  {% if merchant.support.email %}<p>客服：<a href="mailto:{{ merchant.support.email }}">{{ merchant.support.email }}</a></p>{% endif %}
+  <p>解讀供自我探索與參考，不取代醫療、法律、投資或其他專業建議。</p>
+</footer>

@@ -1,0 +1,181 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} — 命果 MINGO{% endblock %}
+{% block content %}
+<article class="disclosure-page">
+  <header class="disclosure-heading">
+    <p class="disclosure-eyebrow">命果 MINGO · 福果工作室</p>
+    <h1>{{ title }}</h1>
+    <p class="disclosure-meta">更新日期：{{ merchant.updated_on }} · 可使用瀏覽器列印或儲存本頁</p>
+  </header>
+
+  {% if page == 'pricing' %}
+  <section class="disclosure-card disclosure-lead">
+    <span class="disclosure-badge">按次使用，非訂閱制</span>
+    <h2>先看清楚價格，再選擇需要的服務</h2>
+    <p>基本排盤與黃曆可免費使用。AI 解讀與 Prompt 使用「果實」計次，僅在你明確選擇付費功能時扣除，不自動續訂、不自動加購。</p>
+    <p class="disclosure-payment-status"><strong>線上付款尚未開放。</strong>目前僅公開服務與方案資訊。付款功能須待金流申請及串接完成後開放，現階段不透過本頁收款。</p>
+  </section>
+  <section class="disclosure-card">
+    <h2>果實方案</h2>
+    <p>以新台幣（TWD）標示應付總價，數位服務無運費。</p>
+    <div class="price-plans">
+      {% for plan in merchant.pricing.plans %}
+      <div class="price-plan">
+        <h3>{{ plan.name }}</h3>
+        <p class="price-amount">NT${{ plan.price_twd }}<span>／{{ plan.fruits }} 顆果實</span></p>
+        <p>單次購買，沒有月費與綁約。</p>
+      </div>
+      {% else %}<p>正式售價確認中，尚未開放付費購買。</p>{% endfor %}
+    </div>
+    {% if merchant.pricing.fruit_validity %}<p class="disclosure-note">{{ merchant.pricing.fruit_validity }}</p>{% endif %}
+  </section>
+  <section class="disclosure-card">
+    <h2>每項服務包含什麼</h2>
+    <div class="service-list">
+      <div class="service-item"><div><h3>基本排盤與黃曆</h3><p>卜卦排盤、出生時辰排盤及黃曆查詢；不包含付費 AI 解讀。</p></div><strong>免費</strong></div>
+      <div class="service-item"><div><h3>AI 卜卦解讀</h3><p>依一筆卦象與所問之事產生一份 AI 解讀。保存期間內，同筆內容重看不再扣果實。</p></div><strong>1 顆／次{% if price_per_fruit is not none %}<small>NT${{ price_per_fruit }}</small>{% endif %}</strong></div>
+      <div class="service-item"><div><h3>AI 解讀 Prompt</h3><p>產生可複製至外部 AI 使用的問題與卦象提示文字，不包含外部 AI 的回覆或費用。與本服務的 AI 解讀為兩項獨立服務，分別選用、分別計費。</p></div><strong>1 顆／份{% if price_per_fruit is not none %}<small>NT${{ price_per_fruit }}</small>{% endif %}</strong></div>
+      <div class="service-item"><div><h3>完整流年</h3><p>包含目標年份的流年、12 個流月與 AI 生活建議。同一出生資料、性別及年份重看不再扣果實；更換資料或年份須另行解鎖。</p></div><strong>{{ fortune_ai_cost }} 顆／份{% if price_per_fruit is not none %}<small>NT${{ price_per_fruit * fortune_ai_cost }}</small>{% endif %}</strong></div>
+    </div>
+    <p class="disclosure-note">保存中的卜卦 AI 解讀可免費寄到本人已驗證的 Email。沒有額外收取寄送費。</p>
+  </section>
+  <section class="disclosure-card">
+    <h2>提供方式與使用條件</h2>
+    <ol class="disclosure-steps">
+      <li>登入會員，確認所問之事或出生資料，並查看功能旁顯示的果實用量。</li>
+      <li>按下產生或解鎖後，以帳號中的果實使用服務。若資料或問題需要修改，請先確認再送出。</li>
+      <li>結果以網站／App 畫面提供，不寄送實體商品。AI 產生期間請保持連線，完成後可查看已保存結果。</li>
+    </ol>
+    <p>卜卦 AI 解讀與 Prompt 保存 30 天。完整流年的 AI 內容到期後，同一份已解鎖流年可免費重新產生。生成或保存失敗會依系統紀錄退回本次預扣果實；若有異常請聯絡客服。</p>
+    <p>付款方式、付款確認與果實入帳流程會在正式開放收款前一併公布。目前沒有可用的付款按鈕，也不會要求你先付款到私人帳戶。</p>
+    <p><a href="/refunds">查看退款與取消流程</a> · <a href="/contact">詢問客服</a></p>
+  </section>
+
+  {% elif page == 'contact' %}
+  <section class="disclosure-card disclosure-lead">
+    <h2>有問題，請直接聯絡我們</h2>
+    <p>帳號登入、果實餘額、解讀結果、付款或退款疑問，皆由福果工作室受理。</p>
+    <div class="contact-actions">
+      {% if merchant.support.email %}<a class="public-button" href="mailto:{{ merchant.support.email }}">寄信給客服</a>{% endif %}
+      {% if merchant.phone_link %}<a class="public-button public-button-secondary" href="tel:{{ merchant.phone_link }}">撥打客服電話</a>{% endif %}
+    </div>
+    <dl class="disclosure-details">
+      <div><dt>客服 Email</dt><dd>{% if merchant.support.email %}<a href="mailto:{{ merchant.support.email }}">{{ merchant.support.email }}</a>{% else %}待補充{% endif %}</dd></div>
+      <div><dt>客服電話</dt><dd>{% if merchant.support.phone %}<a href="tel:{{ merchant.phone_link }}">{{ merchant.support.phone }}</a>{% else %}待補充{% endif %}</dd></div>
+      <div><dt>服務時段</dt><dd>{{ merchant.support.hours or '待補充' }}</dd></div>
+      <div><dt>受理與回覆</dt><dd>{{ merchant.support.response_time or '待補充' }}</dd></div>
+    </dl>
+  </section>
+  <section class="disclosure-card">
+    <h2>營運者資訊</h2>
+    <dl class="disclosure-details">
+      <div><dt>營運者</dt><dd>{{ merchant.business.name or '待補充' }}</dd></div>
+      <div><dt>負責人</dt><dd>{{ merchant.business.representative or '待補充' }}</dd></div>
+      <div><dt>統一編號</dt><dd>{{ merchant.business.tax_id or '待確認' }}</dd></div>
+      <div><dt>交易聯絡地址</dt><dd>{{ merchant.business.address or '待補充' }}</dd></div>
+    </dl>
+  </section>
+  <section class="disclosure-card">
+    <h2>來信時可以提供哪些資訊</h2>
+    <p>請提供註冊 Email、遇到問題的大致時間、相關紀錄編號或畫面說明。退款或付款疑問可附訂單編號、付款日期與金額；沒有訂單編號時，我們會依可核對的資料協助查詢。</p>
+    <p>請勿提供登入密碼、完整信用卡號、安全碼、簡訊驗證碼或身分證影本。非處理案件所需的個資請先遮蔽。</p>
+    <p>退款與取消服務的受理方式，請見<a href="/refunds">退款與取消流程</a>；消費申訴與後續處理請見<a href="/consumer-rights">消費者權益</a>。</p>
+  </section>
+
+  {% elif page == 'privacy' %}
+  <section class="disclosure-card">
+    <h2>個人資料的使用方式</h2>
+    <p>本網站由 {{ merchant.business.name or '命果 MINGO 營運者' }} 營運。本頁公開網站與 App 共用的個人資料告知內容，未登入也能完整查閱。</p>
+    {% for paragraph in privacy_document.body %}<p>{{ paragraph }}</p>{% endfor %}
+  </section>
+  <section class="disclosure-card">
+    <h2>登入、安全與第三方處理</h2>
+    <p>網站使用必要的登入 Session 與安全驗證資訊，以維持會員登入及防止未授權操作。伺服器亦會產生維運所需的連線與錯誤紀錄。網頁字型可能向 Google Fonts 取得，載入時會產生與該供應商的網路連線。</p>
+    <p>AI 解讀資料會依服務所需傳送給 Anthropic。選擇將解讀寄至 Email 時，收件信箱與信件內容會交由郵件服務供應商處理寄送；來信客服的資料僅用於案件聯繫與處理。</p>
+    <p>付款功能開放前會補充實際金流服務供應商、交易資料處理方式及相關政策。現在不透過本網站收集信用卡資料。</p>
+  </section>
+  <section class="disclosure-card">
+    <h2>查詢、更正、刪除與聯絡</h2>
+    <p>可於會員中心更正出生資料、變更密碼或申請刪除帳號。需要查閱、複製、更正、停止利用或刪除其他個資時，可透過<a href="/contact">客服聯絡方式</a>提出請求；我們只會核對處理請求所需的身分資訊。</p>
+    <p>請勿將不必要的他人個資或機敏資料填入卜卦問題。政策調整會在網站公告並更新日期；涉及依法須取得同意的事項，將另依規定辦理，不以公告取代應有的同意。</p>
+  </section>
+
+  {% elif page == 'terms' %}
+  <section class="disclosure-card">
+    <h2>一、營運者與服務範圍</h2>
+    <p>命果 MINGO 由 {{ merchant.business.name or '本網站營運者' }} 提供。營運者資料及客服管道請見<a href="/contact">客服與營運資訊</a>。服務包含基本排盤、黃曆、依使用者輸入產生的 AI 卜卦解讀、Prompt 及完整流年。各服務內容與價格請見<a href="/pricing">服務與價格</a>。</p>
+    <p>排盤與 AI 文字供文化研究、自我探索及參考，不保證事件結果，也不取代醫療、法律、心理、投資等專業意見。請自行判斷並在重大決策前尋求合格專業協助。</p>
+  </section>
+  <section class="disclosure-card">
+    <h2>二、會員帳號與安全</h2>
+    <p>註冊資料應正確，並請保管登入資訊。發現帳號被冒用或異常扣款時，請立即變更密碼或使用忘記密碼功能，並聯絡客服處理。使用服務應遵守法令，不得侵害他人權益或干擾系統。</p>
+    <p>不具完全行為能力的使用者，應依適用法令取得法定代理人或監護人的有效同意，才進行須經同意的註冊或付費行為。</p>
+  </section>
+  <section class="disclosure-card">
+    <h2>三、果實、收費與內容保存</h2>
+    <p>果實為本服務的計次使用單位。使用付費功能前會顯示扣除數量，僅在明確操作後使用果實；沒有自動續訂或固定月費。付費購買目前尚未開放，之後的付款總額及付款方式會在交易前明確確認。</p>
+    <p>{{ merchant.pricing.fruit_validity or '果實使用期限將於付費購買開放前明確公告。' }}已付費果實的使用條件不得以未經同意的變更減損既有權益。</p>
+    <p>卜卦 AI 解讀及 Prompt 保存 30 天，保存期間內同筆已購內容可重看或複製，不再扣款；完整流年依出生資料、性別與年份辨識解鎖資格，相同資格的內容到期後可免費重新產生。不同資料或年份需另行解鎖。</p>
+    <p>新註冊 Email 會員完成驗證後，可依活動資格獲贈 2 顆果實。贈送果實不屬於付費購買對價，不能要求折現；實際已支付款項的退款權利不因此受影響。</p>
+  </section>
+  <section class="disclosure-card">
+    <h2>四、服務異常、退款與權利</h2>
+    <p>生成或保存失敗時，系統依紀錄退回本次預扣果實。若已付款但未取得約定服務、重複收款或有其他瑕疵，可循<a href="/refunds">退款與取消流程</a>請求協助；退還果實不取代消費者依法可請求的退款或其他救濟。</p>
+    <p>服務因維護或故障中斷時，將依實際情況通知並處理未完成服務及權益。不得以免責聲明排除依法應負的責任。條款有疑義時，依法作有利於消費者的解釋。</p>
+  </section>
+  <section class="disclosure-card">
+    <h2>五、個資、刪除帳號與條款變更</h2>
+    <p>個人資料依<a href="/privacy">隱私權政策</a>處理。刪除帳號會清除會員關聯內容；刪除前建議先保存所需紀錄並聯絡客服處理未使用的付費果實。刪除帳號不影響依法仍可行使的權利，後續案件可憑可核對的交易資料提出。</p>
+    <p>重要條款變更將事前告知，涉及須另行同意的事項不以單方公告取代。既有交易權利不因公告而溯及減損；未約定事項依中華民國法律辦理，法定申訴及訴訟管轄權利不受限制。</p>
+  </section>
+
+  {% elif page == 'consumer' %}
+  <section class="disclosure-card disclosure-lead">
+    <h2>購買前，價格、用途與權利都應說清楚</h2>
+    <p>你可以在未登入時查看服務項目、新台幣價格、果實扣除方式與客服資訊。使用付費功能前，請先確認問題或出生資料，以及頁面顯示的果實用量。</p>
+    <p><a href="/pricing">查看服務與價格</a> · <a href="/refunds">查看退款規則</a></p>
+  </section>
+  <section class="disclosure-card">
+    <h2>解除契約與數位服務</h2>
+    <p>符合消費者保護法通訊交易規定的交易，消費者得於收受商品或接受服務後七日內，以書面或退回商品方式解除契約，無須說明理由或負擔費用；法定合理例外另依規定辦理。</p>
+    <p>數位內容或即時完成的線上服務，只有在符合法定條件、事前明確告知並取得消費者有效同意後，才得適用解除權的例外。本網站不因「AI 服務」或「虛擬點數」名稱就一律排除七日解除權，也不把註冊同意視為每一筆交易已同意放棄權利。</p>
+    <p>目前未啟用排除七日解除權的交易同意流程。未使用的付費果實可申請退款；使用後的服務爭議、重複扣款或未履約情況，仍可向客服提出，不影響依法享有的權利。</p>
+  </section>
+  <section class="disclosure-card">
+    <h2>異常扣款與申訴處理</h2>
+    <p>請透過<a href="/contact">客服 Email 或電話</a>提供可核對的交易資料。我們會查明付款、果實異動及服務紀錄，說明處理結果。消費申訴於申訴之日起十五日內妥適處理。</p>
+    <p>如未獲妥適處理，可向所在地消費者服務中心、消費者保護官或消費爭議調解委員會尋求協助，也可使用行政院消費者保護會的<a href="https://appeal.cpc.ey.gov.tw/WWW/Default.aspx" rel="noopener" target="_blank">線上申訴系統</a>。這些管道不取代或限制依法提起訴訟的權利。</p>
+  </section>
+  <section class="disclosure-card">
+    <h2>相關法規</h2>
+    <p>本頁依<a href="https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=J0170001" rel="noopener" target="_blank">消費者保護法第 18、19、19-2、43 條</a>及<a href="https://www.ey.gov.tw/Page/349B76CABB867CA0/2adfb384-a5b1-4521-9907-3eb629b4bbfe" rel="noopener" target="_blank">數位服務解除權例外的官方說明</a>整理。個案權利仍依實際交易與適用法令判斷。</p>
+  </section>
+
+  {% elif page == 'refunds' %}
+  <section class="disclosure-card disclosure-lead">
+    <h2>未使用的付費果實，可以申請退款</h2>
+    {% if merchant.refunds.policy == 'unused_paid_refundable' %}
+    <p>未使用的付費果實可向客服申請退款，依原交易實付金額及未使用部分核算。已使用的服務或有異常扣款、未提供約定內容的情況，也可以提出申請，由客服查核處理；法定解除、退款及其他請求權不受影響。</p>
+    {% else %}<p>退款規則確認中，尚未開放付費購買。依法享有的解除契約、退款及申訴權利仍予保留。</p>{% endif %}
+    <p>本服務提供數位內容，沒有實體商品寄回或換貨運費。需要修改出生資料、年份或問題時，請於產生前確認；已產生內容若有錯誤或服務瑕疵，請聯絡客服，不須自行另購才能提出申訴。</p>
+  </section>
+  <section class="disclosure-card">
+    <h2>申請與處理流程</h2>
+    <ol class="disclosure-steps">
+      <li><strong>提出申請。</strong>寄信至 <a href="mailto:{{ merchant.support.email }}">{{ merchant.support.email or '客服 Email（待補充）' }}</a>，主旨可寫「命果退款／取消申請」；電話也可先詢問。如行使法定解除權，可用 Email 留下書面通知。</li>
+      <li><strong>提供可核對資料。</strong>附註冊 Email、訂單或交易編號、付款日期、實付金額及希望退款的未使用部分；異常案件可附時間與截圖說明。不要求提供密碼、驗證碼、完整卡號或安全碼。</li>
+      <li><strong>核對與說明。</strong>客服核對實際付款、已使用與未使用的付費果實、是否有重複扣款或未完成服務。會說明核算結果，不以贈送果實折抵已付款項應有的退款。</li>
+      <li><strong>退款與通知。</strong>退款原則上循原付款管道辦理；信用卡交易採原卡退刷，不改用現金私下退款。退款完成後通知處理結果及相應果實異動；實際帳務入帳時間依銀行或付款機構作業而定。</li>
+    </ol>
+    {% if merchant.refunds.processing_time %}<p>{{ merchant.refunds.processing_time }}</p>{% endif %}
+    <p>法定解除權的行使，不以你同意客服核算結果或補件完成為生效條件；請保留申請寄出紀錄。</p>
+  </section>
+  <section class="disclosure-card">
+    <h2>生成失敗與重複扣款</h2>
+    <p>解讀或 Prompt 生成／保存失敗時，會依系統紀錄退回本次預扣果實。請先查會員中心的果實異動與已保存內容，避免為同一問題重複付費。退款與退還果實為不同處理：如需返還實際已付款項，請向客服提出。</p>
+    <p>贈送果實本身沒有付費購買對價，不折現退款；贈送果實的存在，不影響已付款交易的法定權利。</p>
+    <p><a href="/contact">聯絡客服</a> · <a href="/consumer-rights">消費者權益與申訴管道</a></p>
+  </section>
+  {% endif %}
+</article>
+{% endblock %}

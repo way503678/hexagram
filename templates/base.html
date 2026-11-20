@@ -27,6 +27,8 @@
         <a href="/almanac" class="{% if mode == 'almanac' %}active{% endif %}">萬年曆</a>
         <a href="/cast" class="{% if mode == 'solar' %}active{% endif %}">命盤排卦</a>
         <a href="/manual" class="{% if mode == 'manual' %}active{% endif %}">卜卦問事</a>
+        <a href="/pricing" class="{% if mode == 'pricing' %}active{% endif %}">服務與價格</a>
+        <a href="/contact" class="{% if mode == 'contact' %}active{% endif %}">聯絡客服</a>
         {% if current_user and current_user.is_admin %}
           {% set admin_open = mode.startswith('admin') %}
           <div class="nav-section">
@@ -58,6 +60,7 @@
 
     <main class="content">
       {% block content %}{% endblock %}
+      {% include "_public_footer.html" %}
     </main>
   </div>
 
