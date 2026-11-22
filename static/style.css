@@ -1810,19 +1810,36 @@ table.hex-table tr.dong td {
   min-height: calc(100vh - 40px);
   min-height: calc(100dvh - 40px);
 }
-/* 手機:content 頂距 72px + 100vh 會超過一屏 → 扣掉外層 padding,整頁恰好一屏不捲動 */
-@media (max-width: 768px) {
-  .landing {
-    min-height: calc(100dvh - 118px);
-    padding: 12px 16px 40px;
-    gap: 20px;
-  }
-  .landing .landing-footer { bottom: 4px; }
-}
 .landing .landing-footer {
   position: absolute;
   bottom: 28px;
   left: 0; right: 0;
+}
+/* 兩側留白平分可用空間。短視窗允許首頁增高，底部說明隨內容往下排。 */
+@media (max-width: 768px), (max-height: 600px) and (pointer: coarse) {
+  .landing {
+    display: grid;
+    grid-template-rows: minmax(28px, 1fr) auto 1fr;
+    justify-items: center;
+    justify-content: stretch;
+    gap: 0;
+    padding-block: 28px;
+  }
+  .landing-top { grid-row: 2; }
+  .landing .landing-footer {
+    position: static;
+    grid-row: 3;
+    align-self: end;
+    justify-self: stretch;
+  }
+}
+@media (max-width: 768px) {
+  .landing {
+    min-height: calc(100vh - 118px);
+    min-height: calc(100dvh - 118px);
+    padding: 28px 16px;
+  }
+  .landing .landing-footer { margin-inline: -16px; }
 }
 .landing-recovery {
   display: inline-block;
@@ -2023,10 +2040,6 @@ table.hex-table tr.dong td {
     grid-template-columns: 3.4em 1fr;
   }
   .coin-btn { width: 100%; }
-  .landing {
-    padding: 32px 16px;
-    gap: 24px;
-  }
   .landing-main {
     padding: 18px 16px;
     border-radius: 26px;

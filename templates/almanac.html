@@ -75,6 +75,13 @@
   .key-row{font-size:13px;line-height:1.8;color:#444;padding-left:2px;}
   .key-row .d{font-weight:700;color:#222;margin-right:6px;}
   .key-none{color:#999;font-size:13px;}
+  @media (max-width: 360px) {
+    .alm-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+    .cell { padding-inline: 2px; }
+    .cell.today .dnum { width: 22px; height: 22px; }
+    .gz { font-size: 12px; }
+    .cell-bottom .zb { max-width: 100%; overflow-wrap: anywhere; }
+  }
 </style>
 
 {% set lead = (data.first_weekday + 1) % 7 %}
