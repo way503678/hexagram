@@ -166,7 +166,8 @@ class ClaudeCacheIntegrationTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "max_tokens"):
                 self.web._call_claude_chat('fixed', [{'role': 'user', 'content': 'q'}])
 
-        effort = {'output_config': {'effort': 'low'}}
-        self.assertEqual(fake.messages.create.call_args_list[0].kwargs['extra_body'], effort)
-        self.assertEqual(fake.messages.stream.call_args.kwargs['extra_body'], effort)
-        self.assertEqual(fake.messages.create.call_args_list[1].kwargs['thinking'], {'type': 'disabled'})
+        effort = {'output_config': {'effort': 'medium'}}
+        requests = fake.messages.create.call_args_list + fake.messages.stream.call_args_list
+        for request in requests:
+            self.assertEqual(request.kwargs['extra_body'], effort)
+            self.assertGreaterEqual(request.kwargs['max_tokens'], 12_288)

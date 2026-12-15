@@ -2235,13 +2235,17 @@ def api_prompt():
     return jsonify(body), code
 
 
+# Adaptive thinking and the visible reply share this total output allowance.
+_CLAUDE_READING_MAX_TOKENS = 12_288
+
+
 def _claude_request_options(*, short_reply=False):
     if _AI_READING_MODEL != "claude-haiku-5-5":
         return {}
     if short_reply:
         return {"thinking": {"type": "disabled"}}
-    # Adaptive thinking shares the output budget with the visible reading.
-    return {"extra_body": {"output_config": {"effort": "low"}}}
+    # Keep Haiku's normal reasoning effort for paid interpretations.
+    return {"extra_body": {"output_config": {"effort": "medium"}}}
 
 
 def _ensure_complete_claude_reply(response):
@@ -2262,7 +2266,7 @@ def _call_claude_reading(system_text, user_text):
     client = anthropic.Anthropic()  # 讀環境變數 ANTHROPIC_API_KEY
     resp = client.messages.create(
         model=_AI_READING_MODEL,
-        max_tokens=4096,
+        max_tokens=_CLAUDE_READING_MAX_TOKENS,
         system=prompt_cache.system_blocks(system_text, ttl=ttl),
         messages=[{"role": "user", "content": user_text}],
         **_claude_request_options(),
@@ -2291,7 +2295,7 @@ def _stream_claude_reading(system_text, user_text):
     client = anthropic.Anthropic()  # 讀環境變數 ANTHROPIC_API_KEY
     with client.messages.stream(
         model=_AI_READING_MODEL,
-        max_tokens=4096,
+        max_tokens=_CLAUDE_READING_MAX_TOKENS,
         system=prompt_cache.system_blocks(system_text, ttl=ttl),
         messages=[{"role": "user", "content": user_text}],
         **_claude_request_options(),
@@ -2583,10 +2587,10 @@ def _call_claude_chat(system_text, messages):
     client = anthropic.Anthropic()
     resp = client.messages.create(
         model=_AI_READING_MODEL,
-        max_tokens=1024,
+        max_tokens=_CLAUDE_READING_MAX_TOKENS,
         system=prompt_cache.system_blocks(system_text, ttl=ttl),
         messages=messages,
-        **_claude_request_options(short_reply=True),
+        **_claude_request_options(),
     )
     prompt_cache.record_usage(resp, operation="chat", system_text=system_text,
                               ttl=ttl, started_at=started_at)
