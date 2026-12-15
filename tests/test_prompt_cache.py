@@ -147,3 +147,26 @@ class ClaudeCacheIntegrationTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'stream disconnected'):
                 list(self.web._stream_claude_reading('fixed', 'q'))
         stream.get_final_message.assert_not_called()
+
+    def test_haiku_reading_budget_and_truncation(self):
+        fake = MagicMock()
+        incomplete = self.response()
+        incomplete.stop_reason = "max_tokens"
+        fake.messages.create.return_value = incomplete
+        stream = fake.messages.stream.return_value.__enter__.return_value
+        stream.text_stream = iter(["解讀片段"])
+        stream.get_final_message.return_value = incomplete
+
+        with patch('anthropic.Anthropic', return_value=fake), \
+                patch.object(self.web, '_AI_READING_MODEL', 'claude-haiku-5-5'):
+            with self.assertRaisesRegex(RuntimeError, "max_tokens"):
+                self.web._call_claude_reading('fixed', 'q')
+            with self.assertRaisesRegex(RuntimeError, "max_tokens"):
+                list(self.web._stream_claude_reading('fixed', 'q'))
+            with self.assertRaisesRegex(RuntimeError, "max_tokens"):
+                self.web._call_claude_chat('fixed', [{'role': 'user', 'content': 'q'}])
+
+        effort = {'output_config': {'effort': 'low'}}
+        self.assertEqual(fake.messages.create.call_args_list[0].kwargs['extra_body'], effort)
+        self.assertEqual(fake.messages.stream.call_args.kwargs['extra_body'], effort)
+        self.assertEqual(fake.messages.create.call_args_list[1].kwargs['thinking'], {'type': 'disabled'})

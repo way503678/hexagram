@@ -1005,8 +1005,8 @@ def manual():
 # 公開(僅管理員):手動排卦 AI 解讀 prompt 組裝
 # ============================================================
 # AI 解盤使用的模型(可由環境變數覆寫)
-# 2026-09-30:升級至最新 Sonnet 5.5；保留 AI_READING_MODEL 供部署時覆寫。
-_AI_READING_MODEL = os.environ.get("AI_READING_MODEL", "claude-sonnet-5-5")
+# 預設使用低成本的 Haiku 5.5，部署可透過 AI_READING_MODEL 覆寫。
+_AI_READING_MODEL = os.environ.get("AI_READING_MODEL") or "claude-haiku-5-5"
 
 
 def _compute_chart(data):
@@ -2235,8 +2235,23 @@ def api_prompt():
     return jsonify(body), code
 
 
+def _claude_request_options(*, short_reply=False):
+    if _AI_READING_MODEL != "claude-haiku-5-5":
+        return {}
+    if short_reply:
+        return {"thinking": {"type": "disabled"}}
+    # Adaptive thinking shares the output budget with the visible reading.
+    return {"extra_body": {"output_config": {"effort": "low"}}}
+
+
+def _ensure_complete_claude_reply(response):
+    stop_reason = getattr(response, "stop_reason", None)
+    if stop_reason in ("max_tokens", "refusal"):
+        raise RuntimeError(f"Claude reply stopped: {stop_reason}")
+
+
 def _call_claude_reading(system_text, user_text):
-    """呼叫 Claude(預設 Sonnet 5.5)即時產生解讀。
+    """呼叫目前設定的 Claude 模型產生解讀。
 
     system_text(規則)當作可快取 system;user_text(問事+JSON)當 user 訊息。
     成功回傳解讀文字;失敗丟例外(由呼叫端決定退點)。
@@ -2250,9 +2265,11 @@ def _call_claude_reading(system_text, user_text):
         max_tokens=4096,
         system=prompt_cache.system_blocks(system_text, ttl=ttl),
         messages=[{"role": "user", "content": user_text}],
+        **_claude_request_options(),
     )
     prompt_cache.record_usage(resp, operation="reading", system_text=system_text,
                               ttl=ttl, started_at=started_at)
+    _ensure_complete_claude_reply(resp)
     text = "\n".join(
         b.text for b in resp.content if getattr(b, "type", "") == "text"
     ).strip()
@@ -2262,7 +2279,7 @@ def _call_claude_reading(system_text, user_text):
 
 
 def _stream_claude_reading(system_text, user_text):
-    """串流版:逐段 yield Claude(預設 Sonnet 5.5)的解讀文字。
+    """串流版：逐段讀取目前 Claude 模型的解讀文字。
 
     與 _call_claude_reading 相同的 system(可快取規則)/user(問事+JSON),
     但用 messages.stream 邊生成邊吐 token,讓前端即時顯示、不必枯等整篇。
@@ -2277,6 +2294,7 @@ def _stream_claude_reading(system_text, user_text):
         max_tokens=4096,
         system=prompt_cache.system_blocks(system_text, ttl=ttl),
         messages=[{"role": "user", "content": user_text}],
+        **_claude_request_options(),
     ) as stream:
         for chunk in stream.text_stream:
             if chunk:
@@ -2288,6 +2306,7 @@ def _stream_claude_reading(system_text, user_text):
             final_message = None  # Usage inspection must not invalidate a completed reading.
         prompt_cache.record_usage(final_message, operation="reading_stream",
                                   system_text=system_text, ttl=ttl, started_at=started_at)
+        _ensure_complete_claude_reply(final_message)
 
 
 def _stream_reading_response(uid, system_text, user_text, bal,
@@ -2567,9 +2586,11 @@ def _call_claude_chat(system_text, messages):
         max_tokens=1024,
         system=prompt_cache.system_blocks(system_text, ttl=ttl),
         messages=messages,
+        **_claude_request_options(short_reply=True),
     )
     prompt_cache.record_usage(resp, operation="chat", system_text=system_text,
                               ttl=ttl, started_at=started_at)
+    _ensure_complete_claude_reply(resp)
     text = "\n".join(
         b.text for b in resp.content if getattr(b, "type", "") == "text"
     ).strip()
@@ -2630,7 +2651,9 @@ def _craft_growth_goal(question, feeling):
             messages=[{"role": "user", "content":
                        f"所問之事:{question or '(未填)'}\n最有感的:{feeling}\n"
                        "請給這週的一件小事:"}],
+            **_claude_request_options(short_reply=True),
         )
+        _ensure_complete_claude_reply(resp)
         text = "\n".join(b.text for b in resp.content
                          if getattr(b, "type", "") == "text").strip()
         return text or None
