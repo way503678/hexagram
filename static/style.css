@@ -536,6 +536,7 @@ details.mingo-collapse .mingo-body { font-size: 14px; color: #4a4862; }
 .ai-modal-footer .note { margin-top: 0; color: #5b8c5a; font-weight: bold; }
 
 /* AI 解讀結果採接近滿版，標題列與底部關閉鈕固定，內容區獨立捲動。 */
+#manual-reading-modal { z-index: 1200; }
 .reading-modal-content {
   width: min(96vw, 1180px);
   height: 94vh;

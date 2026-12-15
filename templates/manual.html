@@ -261,11 +261,11 @@
 </div>
 
 {# ---- AI 解盤結果 Modal(扣點即時解讀)---- #}
-<div id="manual-reading-modal" class="ai-modal" style="display:none;">
+<div id="manual-reading-modal" class="ai-modal" role="dialog" aria-modal="true" aria-labelledby="manual-reading-title" style="display:none;">
   <div class="ai-modal-content reading-modal-content">
     <div class="ai-modal-header">
-      <span>🔮 AI 解盤結果</span>
-      <button type="button" class="ai-modal-close" id="manual-reading-close-x">✕</button>
+      <span id="manual-reading-title">🔮 AI 解盤結果</span>
+      <button type="button" class="ai-modal-close" id="manual-reading-close-x" aria-label="關閉 AI 解讀">✕</button>
     </div>
     <div class="ai-modal-body reading-modal-body">
       <div id="manual-reading-output"
@@ -307,7 +307,7 @@
     <div class="ai-modal-footer">
       <button type="button" class="ai-btn" id="manual-reading-close-btn"
               style="background:#888; cursor:pointer; opacity:1; margin-left:0;">關閉</button>
-      <span id="manual-reading-status" class="note"></span>
+      <span id="manual-reading-status" class="note" role="status"></span>
     </div>
   </div>
 </div>
@@ -452,14 +452,38 @@
     if (e.key === 'Enter') { e.preventDefault(); saveReflection(); }
   });
 
-  function closeM(){ modal.style.display = 'none'; }
-  document.getElementById('manual-reading-close-x').addEventListener('click', closeM);
+  var closeReading = document.getElementById('manual-reading-close-x');
+  function openM(){
+    modal.style.display = 'flex';
+    closeReading.focus();
+  }
+  function closeM(){
+    modal.style.display = 'none';
+    openBtn.focus();
+  }
+  closeReading.addEventListener('click', closeM);
+  modal.addEventListener('keydown', function(e){
+    if (e.key === 'Escape') {
+      closeM();
+    } else if (e.key === 'Tab') {
+      var controls = Array.from(modal.querySelectorAll('button:not(:disabled), input:not(:disabled)'))
+        .filter(function(control){ return control.getClientRects().length > 0; });
+      var first = controls[0], last = controls[controls.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+  });
   document.getElementById('manual-reading-close-btn').addEventListener('click', closeM);
   modal.addEventListener('click', function(e){ if (e.target === modal) closeM(); });
 
   function getVal(name){ var el = document.querySelector('[name="'+name+'"]'); return el ? el.value : ''; }
 
+  var readingRequestActive = false;
   openBtn.addEventListener('click', function(){
+    if (readingRequestActive) {
+      openM();
+      return;
+    }
     var qEl = document.getElementById('manual-question');
     var question = qEl ? (qEl.value || '').trim() : '';
     if (!question) {
@@ -472,10 +496,10 @@
     var payload = {
       question: question, y: getVal('y'), m: getVal('m'),
       d: getVal('d'), h: getVal('h'), yao_vals: yaoVals, aspect: 'all',
-      record_id: {{ record_id|tojson }}
+      record_id: {{ record_id|tojson }}, live: true
     };
 
-    modal.style.display = 'flex';
+    openM();
     outEl.textContent = '';
     outEl.dataset.started = '';
     rawText = '';
@@ -485,8 +509,9 @@
     if (chatMsgs) chatMsgs.innerHTML = '';
     resetReflect();
     statusEl.style.color = '#666';
-    statusEl.textContent = '⏳ 連線中(將扣 1 點)…';
-    openBtn.disabled = true;
+    statusEl.textContent = '正在解讀，內容將逐段顯示。';
+    readingRequestActive = true;
+    var finished = false;
 
     function setBalance(b){
       var balEl = document.getElementById('member-balance');
@@ -504,12 +529,12 @@
       var d;
       try { d = JSON.parse(dataStr); } catch (e) { return; }
       if (ev === 'delta' && d.t != null) {
-        if (!outEl.dataset.started) { outEl.dataset.started = '1'; statusEl.textContent = '解讀中…'; }
+        if (!outEl.dataset.started) { outEl.dataset.started = '1'; statusEl.textContent = '解讀中，完成後會保存。'; }
         rawText += d.t;
         outEl.textContent = rawText;            // 串流期間先顯示純文字(即時感)
-        outEl.scrollTop = outEl.scrollHeight;
       } else if (ev === 'done') {
-        statusEl.textContent = '';
+        finished = true;
+        statusEl.textContent = '解讀已保存。';
         if (rawText.trim()) {
           outEl.innerHTML = renderMingo(rawText);  // 完成後分段渲染
           lastReading = rawText;                   // 供「繼續聊」帶上下文
@@ -519,8 +544,12 @@
         outEl.scrollTop = 0;
         setBalance(d.balance);
       } else if (ev === 'error') {
+        finished = true;
+        rawText = '';
+        outEl.textContent = '';
+        setBalance(d.balance);
         statusEl.style.color = '#a02020';
-        statusEl.textContent = d.error || '解讀產生失敗,已退還 1 點';
+        statusEl.textContent = d.error || '解讀產生失敗，請稍後再試。';
       }
     }
 
@@ -551,6 +580,7 @@
         return reader.read().then(function(r){
           if (r.done) {
             if (buf.trim()) handleEvent(buf);
+            if (!finished) throw new Error('stream incomplete');
             return;
           }
           buf += decoder.decode(r.value, {stream:true});
@@ -563,12 +593,13 @@
       return pump();
     })
     .catch(function(err){
-      if (!outEl.dataset.started) outEl.textContent = '';
+      rawText = '';
+      outEl.textContent = '';
       statusEl.style.color = '#a02020';
       statusEl.textContent = (err && err.handled) ? err.msg
-        : ('失敗:' + (err && err.message ? err.message : err));
+        : '連線中斷。可稍後重新開啟這筆解讀，確認是否已保存。';
     })
-    .then(function(){ openBtn.disabled = false; delete outEl.dataset.started; });
+    .finally(function(){ readingRequestActive = false; delete outEl.dataset.started; });
   });
 })();
 </script>

@@ -85,7 +85,7 @@
       <button type="button" class="ai-btn export-btn" id="fortune-prompt-btn"
               style="margin-left:8px;">🤖 流年 Prompt（共用解鎖，不重複扣款）</button>
       <p class="note">首次使用任一功能會解鎖同份流年、AI 解讀與 Prompt；之後重看不再扣果實。</p>
-      <span id="fortune-ai-msg" style="font-size:13px; color:#666; margin-left:8px;"></span>
+      <span id="fortune-ai-msg" role="status" style="font-size:13px; color:#666; margin-left:8px;"></span>
       <div id="fortune-ai-out" style="display:none; white-space:pre-wrap; line-height:1.8;
            margin-top:10px; padding:12px; border:1px solid #ddd; border-radius:6px; background:#F3F1F8;"></div>
       <div id="fortune-prompt-box" style="display:none; margin-top:10px;">
@@ -336,10 +336,11 @@
   aiBtn.addEventListener('click', function(){
     aiBtn.disabled = true; pBtn.disabled = true;
     out.style.display = 'block'; out.textContent = ''; out.dataset.started = '';
-    msg.style.color = '#666'; msg.textContent = '⏳ 解讀中…';
+    msg.style.color = '#666'; msg.textContent = '正在解讀，內容將逐段顯示。';
+    var finished = false;
     fetch('/api/v1/fortune/reading', {
       method:'POST', credentials:'same-origin',
-      headers:{'Content-Type':'application/json','X-CSRF-Token':window.CSRF||''}, body: JSON.stringify(payload())
+      headers:{'Content-Type':'application/json','X-CSRF-Token':window.CSRF||''}, body: JSON.stringify({...payload(), live: true})
     }).then(function(res){
       var ct = res.headers.get('Content-Type') || '';
       if (ct.indexOf('text/event-stream') === -1) {
@@ -355,13 +356,23 @@
         if (!m2) return;
         var ev = m2[1], d;
         try { d = JSON.parse(m2[2]); } catch(e){ return; }
-        if (ev === 'delta') { out.dataset.started='1'; out.textContent += d.t; msg.textContent=''; }
-        else if (ev === 'done') { msg.style.color='#2d7a2d'; msg.textContent='✓ 完成(餘 '+d.balance+' 點)'; }
-        else if (ev === 'error') { msg.style.color='#a02020'; msg.textContent = d.error || '解讀失敗'; }
+        if (ev === 'delta') { out.textContent += d.t; msg.textContent = '解讀中，完成後會保存。'; }
+        else if (ev === 'done') {
+          finished = true;
+          msg.style.color='#2d7a2d'; msg.textContent='已保存（餘 '+d.balance+' 顆果實）';
+        } else if (ev === 'error') {
+          finished = true;
+          out.textContent = '';
+          msg.style.color='#a02020'; msg.textContent = d.error || '解讀失敗，請稍後再試。';
+        }
       }
       function pump(){
         return reader.read().then(function(r){
-          if (r.done){ if (buf.trim()) handle(buf); return; }
+          if (r.done) {
+            if (buf.trim()) handle(buf);
+            if (!finished) throw new Error('stream incomplete');
+            return;
+          }
           buf += dec.decode(r.value, {stream:true});
           var parts = buf.split('\n\n'); buf = parts.pop();
           parts.forEach(handle);
@@ -370,8 +381,9 @@
       }
       return pump();
     }).catch(function(err){
+      out.textContent = '';
       msg.style.color='#a02020';
-      msg.textContent = err && err.handled ? err.msg : '連線失敗,請稍後再試';
+      msg.textContent = err && err.handled ? err.msg : '連線中斷。可稍後重新開啟這份流年，確認是否已保存。';
     }).finally(function(){ aiBtn.disabled=false; pBtn.disabled=false; });
   });
 

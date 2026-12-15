@@ -131,6 +131,26 @@ class FortuneUnlockTests(unittest.TestCase):
         self.assertEqual(other.status_code, 402)
         self.assertEqual(self.client.get('/api/v1/fortune', query_string=self.inputs, headers=self.headers).status_code, 200)
 
+    def test_live_fortune_partial_result_is_not_saved_or_charged_after_failure(self):
+        self.fund()
+
+        def fail_after_preview(*_):
+            yield '流年解讀尚未完成'
+            raise RuntimeError('provider stream interrupted')
+
+        with patch.object(self.web, '_stream_claude_reading', side_effect=fail_after_preview):
+            result = self.client.post('/api/v1/fortune/reading',
+                                      json={**self.inputs, 'live': True}, headers=self.headers)
+            raw = result.get_data(as_text=True)
+        self.assertLess(raw.index('event: delta'), raw.index('event: error'))
+        self.assertIn('流年解讀尚未完成', raw)
+        self.assertIn('已退回', raw)
+        self.assertNotIn('event: done', raw)
+        saved = store.access(self.uid, self.key, 2)
+        self.assertFalse(saved['ready'])
+        self.assertFalse(saved['pending'])
+        self.assertEqual(saved['balance'], 2)
+
     def test_api_insufficient_and_provider_or_save_failure_expose_no_content(self):
         with patch.object(self.web, '_call_claude_reading') as ai:
             r = self.client.post('/api/v1/fortune/unlock', json=self.inputs, headers=self.headers)

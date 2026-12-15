@@ -17,6 +17,8 @@ import hmac
 import hashlib
 import base64
 import re
+from queue import Empty, Queue
+from threading import BoundedSemaphore, Event, Thread
 from functools import wraps
 from datetime import datetime, timezone, timedelta
 
@@ -82,7 +84,7 @@ def _api_cors(resp):
         "/manual/ai_prompt", "/manual/ai_reading", "/member/history",
     )
     if request.path.startswith(private_prefixes):
-        resp.headers["Cache-Control"] = "private, no-store, max-age=0"
+        resp.headers["Cache-Control"] = "private, no-store, max-age=0, no-transform"
         resp.headers["Pragma"] = "no-cache"
         resp.headers["Vary"] = "Authorization, Cookie"
     return resp
@@ -1584,7 +1586,7 @@ def _fortune_prompt_and_charge(user, data):
     return _unlock_fortune(user, data)
 
 
-def _unlock_fortune(user, data):
+def _unlock_fortune(user, data, *, live=False):
     import fortune_store
     try:
         inputs, key = fortune_store.normalize(data)
@@ -1601,30 +1603,43 @@ def _unlock_fortune(user, data):
         return {**result, 'error': '這份流年正在產生中，請稍候'}, 409
     if status == 'insufficient':
         return {**result, 'error': '果實不足，完整流年需要 2 顆果實'}, 402
-    try:
-        forecast = analyze_fortune(datetime(inputs['y'], inputs['m'], inputs['d'], inputs['h']), inputs['year'], gender=inputs['gender'])
-        system_text, user_text, error = _build_fortune_reading(inputs, result=forecast)
-        if error:
-            raise RuntimeError(error[0]['error'])
-        reading = _call_claude_reading(system_text, user_text)
-        prompt = system_text + '\n\n---\n\n' + user_text
-        saved_until = fortune_store.save(user['id'], result['fortune_id'], token, forecast, prompt, reading, _AI_READING_MODEL)
-    except Exception:
-        app.logger.exception('fortune generation/save failed')
+    def refund(message, code):
         try:
             balance = fortune_store.refund(user['id'], result['fortune_id'], token)
-            # A commit may have succeeded even if the connection lost its acknowledgement.
+            # A lost commit acknowledgement can leave a valid result to recover.
             saved = fortune_store.access(user['id'], key, FORTUNE_AI_COST)
             if saved['ready']:
                 saved['charged'] = result['charged']
                 return saved, 200
         except Exception:
             app.logger.exception('fortune refund deferred to stale-reservation recovery')
-            return {'error': '流年產生未完成，稍後重新整理確認果實餘額'}, 503
-        return {'error': '流年產生失敗，已退回預扣果實，請稍後再試', 'balance': balance}, 502
-    result.update(fortune=forecast, reading=reading, prompt=prompt, saved_until=saved_until,
-                  unlocked=True, ready=True, pending=False)
-    return result, 200
+            return {'error': '流年尚未確認，請稍後重新整理查詢進度與餘額'}, 503
+        return {'error': message, 'balance': balance}, code
+
+    def complete(emit=None):
+        try:
+            forecast = analyze_fortune(datetime(inputs['y'], inputs['m'], inputs['d'], inputs['h']), inputs['year'], gender=inputs['gender'])
+            system_text, user_text, error = _build_fortune_reading(inputs, result=forecast)
+            if error:
+                raise RuntimeError(error[0]['error'])
+            reading = (_collect_live_reading(system_text, user_text, emit) if emit
+                       else _call_claude_reading(system_text, user_text))
+            prompt = system_text + '\n\n---\n\n' + user_text
+            saved_until = fortune_store.save(user['id'], result['fortune_id'], token, forecast, prompt, reading, _AI_READING_MODEL)
+        except Exception as exc:
+            app.logger.warning('fortune generation/save failed (%s)', type(exc).__name__)
+            return refund('流年產生失敗，已退回本次預扣果實，請稍後再試', 502)
+        result.update(fortune=forecast, reading=reading, prompt=prompt, saved_until=saved_until,
+                      unlocked=True, ready=True, pending=False)
+        return result, 200
+
+    if live:
+        return _live_reading_response(
+            complete,
+            lambda: refund('解讀服務忙線，請稍後再試', 503),
+            done_fields=('balance', 'charged', 'fortune_id', 'saved_until'),
+        )
+    return complete()
 
 
 @app.route('/api/v1/fortune/access', methods=['GET'])
@@ -2313,66 +2328,119 @@ def _stream_claude_reading(system_text, user_text):
         _ensure_complete_claude_reply(final_message)
 
 
-def _stream_reading_response(uid, system_text, user_text, bal,
-                            refund_points, refund_ref, question_id=None,
-                            reservation_token=None):
-    """共用 SSE 回應：AI 完成（且卦象解讀保存）後才向客戶端吐文字。
+_LIVE_READING_SLOTS = BoundedSemaphore(4)
 
-    先在伺服器緩衝可避免「前端已拿到部分／完整內容，最後保存失敗卻退點」；
-    事件仍維持 delta / done / error，相容既有 Web 前端。
-    扣點請由呼叫端先做好,bal 為扣完後餘額;失敗時退回 refund_points 點。
-    """
-    def _sse(event, payload):
-        return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
-    def _refund(ref):
-        if question_id is not None:
-            return db.refund_ai_reading(
-                uid, question_id, reservation_token, refund_points, ref=ref,
-            )
-        return db.add_points(uid, refund_points, "refund", ref=ref)
+def _sse_event(event, payload):
+    return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+def _reading_sse_response(events):
+    return Response(events, headers={
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "private, no-store, max-age=0, no-transform",
+        "X-Accel-Buffering": "no",
+    })
+
+
+def _collect_live_reading(system_text, user_text, emit=None):
+    chunks = []
+    for chunk in _stream_claude_reading(system_text, user_text):
+        chunks.append(chunk)
+        if emit:
+            emit(chunk)
+    reading = "".join(chunks).strip()
+    if not reading:
+        raise RuntimeError("AI 回傳空內容")
+    return reading
+
+
+def _live_reading_response(complete, on_busy, *, done_fields):
+    """Let the bounded producer settle the reservation even if the client disconnects."""
+    if not _LIVE_READING_SLOTS.acquire(blocking=False):
+        return on_busy()
+    events = Queue()
+    disconnected = Event()
+
+    def emit(text):
+        if not disconnected.is_set():
+            events.put(("delta", {"t": text}))
+
+    def work():
+        try:
+            body, status = complete(emit)
+            if status == 200:
+                events.put(("done", {key: body[key] for key in done_fields}))
+            else:
+                events.put(("error", {**body, "status": status}))
+        except Exception as exc:
+            app.logger.error("Live reading worker failed (%s)", type(exc).__name__)
+            events.put(("error", {"error": "暫時無法確認解讀結果，請稍後重新整理查詢進度", "status": 503}))
+        finally:
+            _LIVE_READING_SLOTS.release()
+
+    try:
+        Thread(target=work, name="mingo-reading", daemon=True).start()
+    except RuntimeError:
+        _LIVE_READING_SLOTS.release()
+        return on_busy()
+
+    def send():
+        try:
+            yield _sse_event("started", {})
+            while True:
+                try:
+                    event, payload = events.get(timeout=5)
+                except Empty:
+                    yield ": keepalive\n\n"
+                    continue
+                yield _sse_event(event, payload)
+                if event in ("done", "error"):
+                    return
+        finally:
+            disconnected.set()
+
+    response = _reading_sse_response(send())
+    response.call_on_close(disconnected.set)
+    return response, 200
+
+
+def _stream_reading_response(uid, system_text, user_text, balance, question_id, token, *, live):
+    def refund(message, code):
+        refunded, current_balance = db.refund_ai_reading(uid, question_id, token, 1, ref="ai_reading_failed")
+        if refunded:
+            return {"error": message, "balance": current_balance}, code
+        return {"error": "暫時無法確認解讀結果，請稍後查看紀錄與果實餘額"}, 503
+
+    def complete(emit=None):
+        try:
+            reading = _collect_live_reading(system_text, user_text, emit)
+            expires_at = db.save_ai_reading(uid, question_id, reading, token, model=_AI_READING_MODEL, retention_days=30)
+            if not expires_at:
+                return refund("解讀儲存失敗，已退回果實，請稍後再試", 503)
+            return {"reading": reading, "balance": balance, "record_id": question_id,
+                    "charged": True, "saved_until": expires_at.isoformat()}, 200
+        except Exception as exc:
+            app.logger.warning("AI reading stream failed (%s)", type(exc).__name__)
+            return refund("解讀產生失敗，已退回果實，請稍後再試", 502)
+
+    done_fields = ("balance", "record_id", "charged", "saved_until")
+    if live:
+        response, code = _live_reading_response(
+            complete,
+            lambda: refund("解讀服務忙線，已退回果實，請稍後再試", 503),
+            done_fields=done_fields,
+        )
+        return (response if isinstance(response, Response) else jsonify(response)), code
 
     def generate():
-        try:
-            # 付費內容在確認生成／保存完成前不可離開伺服器。
-            chunks = list(_stream_claude_reading(system_text, user_text))
-            reading = "".join(chunks).strip()
-            if not reading:
-                raise RuntimeError("AI 回傳空內容")
-            done_payload = {"balance": bal}
-            if question_id is not None:
-                expires_at = db.save_ai_reading(
-                    uid, question_id, reading, reservation_token,
-                    model=_AI_READING_MODEL,
-                    retention_days=30,
-                )
-                if not expires_at:
-                    _refund("reading_save_failed")
-                    yield _sse("error", {
-                        "error": "解讀已產生但儲存失敗，已退還點數，請先複製內容",
-                    })
-                    return
-                done_payload["saved_until"] = expires_at.isoformat()
-            # 到這裡才可把內容送出；即使回應途中斷線，卦象解讀已保存，
-            # 使用者重試或開歷史都能免費取回。
-            for chunk in chunks:
-                yield _sse("delta", {"t": chunk})
-            done_payload["charged"] = True
-            if question_id is not None:
-                done_payload["record_id"] = question_id
-            yield _sse("done", done_payload)
-        except Exception as e:  # 串流途中任何失敗都退點
-            _refund(refund_ref)
-            app.logger.warning("AI reading stream failed (%s: %s)",
-                               type(e).__name__, e)
-            yield _sse("error", {"error": "解讀產生失敗,已退還點數,請稍後再試"})
-
-    headers = {
-        "Content-Type": "text/event-stream; charset=utf-8",
-        "Cache-Control": "private, no-store, max-age=0",
-        "X-Accel-Buffering": "no",  # 若前方有 nginx,關閉其緩衝以確保即時串流
-    }
-    return Response(stream_with_context(generate()), headers=headers)
+        body, code = complete()
+        if code != 200:
+            yield _sse_event("error", body)
+            return
+        yield _sse_event("delta", {"t": body["reading"]})
+        yield _sse_event("done", {key: body[key] for key in done_fields})
+    return _reading_sse_response(generate())
 
 
 def _stored_reading_response(reading, balance, question_id, expires_at):
@@ -2440,9 +2508,10 @@ def manual_ai_reading():
         return jsonify({"error": "找不到本次卦象紀錄，請重新起卦後再試"}), 409
     if status != "charged":
         return jsonify({"error": "系統忙線,請稍後再試"}), 503
-    return _stream_reading_response(user["id"], system_text, user_text, bal,
-                                    1, "ai_reading_failed", question_id=question_id,
-                                    reservation_token=reservation_token)
+    return _stream_reading_response(
+        user["id"], system_text, user_text, bal, question_id, reservation_token,
+        live=data.get("live") is True,
+    )
 
 
 # ============================================================
@@ -2464,17 +2533,18 @@ def api_fortune_reading():
     user = current_user()
     if not user:
         return jsonify({'error': '請先登入會員'}), 401
-    body, code = _unlock_fortune(user, request.get_json(silent=True) or {})
+    data = request.get_json(silent=True) or {}
+    body, code = _unlock_fortune(user, data, live=data.get('live') is True)
+    if isinstance(body, Response):
+        return body, code
     if code != 200:
         return jsonify(body), code
+
     def generate():
-        yield 'event: delta\ndata: ' + json.dumps({'t': body['reading']}, ensure_ascii=False) + '\n\n'
+        yield _sse_event('delta', {'t': body['reading']})
         metadata = {k: body[k] for k in ('balance', 'charged', 'fortune_id', 'saved_until')}
-        yield 'event: done\ndata: ' + json.dumps(metadata, ensure_ascii=False) + '\n\n'
-    return Response(stream_with_context(generate()), headers={
-        'Content-Type': 'text/event-stream; charset=utf-8',
-        'Cache-Control': 'private, no-store, max-age=0', 'X-Accel-Buffering': 'no',
-    })
+        yield _sse_event('done', metadata)
+    return _reading_sse_response(generate())
 
 
 def _reading_and_charge(user, data):

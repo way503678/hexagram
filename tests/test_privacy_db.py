@@ -5,6 +5,8 @@ Run only against a disposable PostgreSQL database, for example:
 """
 import os
 import re
+import time
+from threading import Event
 import unittest
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -301,6 +303,46 @@ class PrivacyDatabaseTests(unittest.TestCase):
             with conn.cursor() as cur:
                 cur.execute("SELECT user_id FROM divination_logs WHERE id = %s", (legacy_id,))
                 self.assertIsNone(cur.fetchone()[0])
+
+    def test_live_reading_keeps_generating_after_the_view_disconnects(self):
+        import app as web
+
+        release = Event()
+        def chunks(*_):
+            yield "先看到這一段"
+            if not release.wait(5):
+                raise RuntimeError("test did not see the first chunk")
+            yield "，完成後才存檔。"
+
+        self.assertTrue(db.add_points(self.uid, 1, "test_topup")[0])
+        client = web.app.test_client()
+        headers = {"Authorization": "Bearer " + web.make_token(self.uid)}
+        payload = dict(y=2026, m=12, d=15, h=10, question="怎麼準備讀書會？",
+                       yao_vals=["1,0", "0,0", "1,1", "0,1", "1,0", "0,0"])
+        record_id = client.post("/api/v1/chart", json=payload, headers=headers).json["record_id"]
+        payload.update(record_id=record_id, live=True)
+        with patch.object(web, "_stream_claude_reading", side_effect=chunks) as ai:
+            response = client.post("/manual/ai_reading", json=payload, headers=headers, buffered=False)
+            try:
+                events = iter(response.response)
+                self.assertIn(b"event: started", next(events))
+                self.assertIn("先看到這一段", next(events).decode())
+                self.assertIsNone(db.get_user_question(self.uid, record_id)["ai_reading"])
+                pending = client.post("/manual/ai_reading", json=payload, headers=headers)
+                self.assertEqual(pending.status_code, 409)
+            finally:
+                response.close()
+                release.set()
+            deadline = time.monotonic() + 5
+            while not db.get_user_question(self.uid, record_id)["ai_reading"]:
+                if time.monotonic() >= deadline:
+                    self.fail("disconnected reading was not saved")
+                time.sleep(0.03)
+            replay = client.post("/manual/ai_reading", json=payload, headers=headers).get_data(as_text=True)
+            self.assertIn("先看到這一段，完成後才存檔。", replay)
+            self.assertIn('"charged": false', replay)
+            self.assertEqual(ai.call_count, 1)
+        self.assertEqual(db.get_user(self.uid)["points_balance"], 0)
 
     def test_multiline_web_question_can_generate_prompt_and_reading(self):
         import app as web
