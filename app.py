@@ -1005,8 +1005,8 @@ def manual():
 # 公開(僅管理員):手動排卦 AI 解讀 prompt 組裝
 # ============================================================
 # AI 解盤使用的模型(可由環境變數覆寫)
-# 預設使用低成本的 Haiku 5.5，部署可透過 AI_READING_MODEL 覆寫。
-_AI_READING_MODEL = os.environ.get("AI_READING_MODEL") or "claude-haiku-5-5"
+# 正式解讀優先採用通過盤面對照的模型，可透過 AI_READING_MODEL 覆寫。
+_AI_READING_MODEL = os.environ.get("AI_READING_MODEL") or "claude-sonnet-5-5"
 
 
 def _compute_chart(data):
